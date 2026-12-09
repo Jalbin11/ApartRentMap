@@ -5,9 +5,14 @@ type, see a live heatmap of median rent by ZIP code — built entirely on free
 government data and Cloudflare's free tier, with no path for public traffic
 to ever generate a bill.
 
-**Status:** MVP v2 — real API architecture, real (fixture-seeded) demo data.
-Live free-data ingestion (Census/HUD) is written but not yet exercised
-end-to-end against the real APIs — see [Data sources](#data-sources) below.
+**Live:** https://apartrentmap.orph.workers.dev — real Census ACS 2024 5-year
+median gross rent by bedroom count (table B25031) for 18 ZIPs across Austin,
+Houston and Dallas. ZIP-level only; no street-level or paid listing data.
+
+**Status:** shipped. Data is loaded keylessly from the Census table-based
+Summary File (`scripts/load-acs-bulk.mjs`). The Worker's daily cron path
+(Census API + optional HUD FMR) needs free keys that are not set yet, so the
+cron currently logs an error and writes nothing — the loaded data stays put.
 
 ## How it works
 
@@ -56,6 +61,26 @@ in production: run the refresh job once (locally with real API keys, or via
 `wrangler dev --test-scheduled`) and confirm real data lands in D1 — double
 check the HUD response shape in particular against current docs, since that's
 the piece I'm least sure of.
+
+## Refreshing the data (no API key)
+
+ACS publishes once a year (December). Bump `BULK_YEAR` in
+`src/dataSources/censusBulk.js`, then:
+
+```bash
+node scripts/load-acs-bulk.mjs --remote   # or --local for wrangler dev
+```
+
+It downloads the ~38 MB public B25031 file, keeps only the ZIPs in
+`src/lib/cities.js`, and upserts them as `source='census-acs'`. The script
+needs a Cloudflare token with D1 edit rights.
+
+**Known gaps:** the Census API now refuses keyless calls (redirects to
+`missing_key.html`), so the cron path needs a free `CENSUS_API_KEY`. The HUD
+client (`src/dataSources/hud.js`) is still unverified: it calls
+`/fmr/data/{zip}`, but HUD's API keys FMR by county/metro entity, with
+ZIP-level Small Area FMRs nested inside a metro response. Check it against
+the docs before setting `HUD_API_TOKEN`.
 
 ## Local development
 

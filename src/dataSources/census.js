@@ -17,7 +17,7 @@
 // first real deploy (or by running `node scripts/verify-census.mjs` — see
 // scripts/ — from a machine with normal internet access).
 
-const ACS_YEAR = '2022'; // most recent 5-year ACS vintage at time of writing
+const ACS_YEAR = '2024'; // latest 5-year vintage (released Dec 2025)
 const VARS = ['B25031_002E', 'B25031_003E', 'B25031_004E'];
 const VAR_TO_UNIT_TYPE = {
   B25031_002E: 'studio',
