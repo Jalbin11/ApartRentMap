@@ -13,13 +13,13 @@ binding = "ASSETS"
 [[d1_databases]]
 binding = "DB"
 database_name = "apartrentmap-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "36b12855-23d1-4ad2-8e55-06da261353b3"
 
 # Free tier. Used only for the rate-limit fixed-window counters (short TTL).
 # Replace after `wrangler kv namespace create RATE_LIMIT_KV`.
 [[kv_namespaces]]
 binding = "RATE_LIMIT_KV"
-id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+id = "05638eed1f824158a51c855435d232d8"
 
 # Daily refresh — the only place any external API is ever called.
 # Adjust to match how often Census ACS / HUD FMR actually publish updates
