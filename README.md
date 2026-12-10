@@ -93,10 +93,10 @@ needs a Cloudflare token with D1 edit rights.
 
 **Known gaps:** the Census API now refuses keyless calls (redirects to
 `missing_key.html`), so the cron path needs a free `CENSUS_API_KEY`. The HUD
-client (`src/dataSources/hud.js`) is still unverified: it calls
-`/fmr/data/{zip}`, but HUD's API keys FMR by county/metro entity, with
-ZIP-level Small Area FMRs nested inside a metro response. Check it against
-the docs before setting `HUD_API_TOKEN`.
+client (`src/dataSources/hud.js`) now queries by metro entity (see "How HUD
+is queried" above), but it has not been run against the live API yet. Set
+`HUD_API_TOKEN`, then run `npm run verify:sources` once to confirm each
+city's `hudEntityId` before relying on HUD rows.
 
 ## Local development
 
