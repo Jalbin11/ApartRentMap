@@ -5,7 +5,7 @@ type, see a live heatmap of median rent by ZIP code — built entirely on free
 government data and Cloudflare's free tier, with no path for public traffic
 to ever generate a bill.
 
-**Live:** https://apartrentmap.orph.workers.dev — real Census ACS 2024 5-year
+**Live:** https://rentmap.albinautomation.com (fallback: apartrentmap.orph.workers.dev) — real Census ACS 2024 5-year
 median gross rent by bedroom count (table B25031) for 18 ZIPs across Austin,
 Houston and Dallas. ZIP-level only; no street-level or paid listing data.
 
