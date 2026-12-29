@@ -126,3 +126,4 @@ label.check input { width: 20px; height: 20px; margin: 0; flex: none; }
 /* Mute the basemap so the hex colors carry the meaning. */
 .basemap { filter: grayscale(1) contrast(.9) brightness(1.06); }
 button.link.inline { padding: 0; font-size: inherit; }
+[hidden] { display: none !important; }

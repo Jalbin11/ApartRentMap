@@ -15,7 +15,7 @@
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 18,
     className: 'basemap',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Census · HUD · DCAD · TAD',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Census · HUD · Zillow · DCAD · TAD',
   }).addTo(map);
   const renderer = L.canvas({ padding: 0.3, tolerance: 2 });
   window.rentmap = { map };
@@ -72,7 +72,7 @@
       <div class="ramp">${PALETTE.map((c) => `<i style="background:${c}"></i>`).join('')}</div>
       <div class="ends"><span>${rent ? money(b[0]) : moneyK(b[0])} or less</span><span>${rent ? 'median rent' : 'median home value'}</span><span>${rent ? money(b[b.length - 1]) : moneyK(b[b.length - 1])}+</span></div>
       <div class="src">${rent ? 'Census 2020–24 · by block group, all sizes' : 'Census 2020–24 owner estimates · by block group'} · faded = less certain${rent && crowdN ? ` · outlined = ${MIN_CROWD}+ reports from people here` : ''}</div>
-      ${rent ? '' : '<div class="warn">Texas keeps sale prices private, so these aren\'t sale prices. Tap a hex for appraisal values.</div>'}`;
+      ${rent ? '' : '<div class="warn">Texas keeps sale prices private, so these aren\'t sale prices. Tap a hex for Zillow and appraisal values.</div>'}`;
   }
 
   // --- sheet ----------------------------------------------------------------------
@@ -127,15 +127,20 @@
     const r = await fetch(`/api/cell?h3=${h.h3}`).then((x) => x.json()).catch(() => null);
     if (!r || r.error) return setSheet('<p class="err">Couldn\'t load this spot.</p><button class="link" data-go="home">Back</button>');
     const z = r.zip ?? {};
-    const rc = state.meta?.rentcast;
     const safmr = z.safmr;
     const ap = z.appraisal;
     const crowdRows = Object.entries(r.crowd.byBeds).map(([b, c]) => `<dt>${bedLabel(+b)}<span class="tag">${c.n} report${c.n === 1 ? '' : 's'}</span></dt><dd>${c.median != null ? money(c.median) : 'need 3+'}</dd>`).join('');
-    const rentcastBlock = !z.rentcastEnabled
-      ? '<p class="fine">RentCast: this ZIP isn\'t one of the 45 in the free plan.</p>'
-      : z.rentcast
-        ? `<dl>${[0, 1, 2, 3, 4].filter((b) => z.rentcast.beds?.[b]).map((b) => `<dt>${bedLabel(b)}<span class="tag">${z.rentcast.beds[b].n ?? '?'} listings</span></dt><dd>${money(z.rentcast.beds[b].median ?? z.rentcast.beds[b].avg)}</dd>`).join('')}</dl><p class="fine">RentCast asking rents · ZIP · ${esc(z.rentcastMonth)}</p>`
-        : `<p class="fine"><span class="badge pending">${rc?.connected ? 'loading this month' : 'not connected yet'}</span> RentCast asking rents by ZIP</p>`;
+    const zl = z.zillow ?? {};
+    const yoy = (x) => (x?.yoy != null ? ` <span class="tag">${x.yoy > 0 ? '+' : ''}${x.yoy}% in a year</span>` : '');
+    const ZILLOW_NOTE = '<p class="fine">Zillow data via <a href="https://www.zillow.com/research/data/" target="_blank" rel="noopener">Zillow Research</a>, ZIP level, smoothed.</p>';
+    const providerBlock = (z.providers ?? []).map((pv) => `<h3>${esc(pv.label)} · ZIP · ${esc(pv.month)}</h3><dl>${[0, 1, 2, 3, 4].filter((b) => pv.stats?.beds?.[b]?.median).map((b) => `<dt>${bedLabel(b)}<span class="tag">${pv.stats.beds[b].n ?? '?'} listings</span></dt><dd>${money(pv.stats.beds[b].median)}</dd>`).join('')}</dl>`).join('');
+    const rentMarketBlock = zl.zori
+      ? `<dl><dt>Zillow typical asking rent<span class="tag">ZORI, all sizes, ${esc(zl.zori.month)}</span></dt><dd>${money(zl.zori.value)}${yoy(zl.zori)}</dd></dl>${ZILLOW_NOTE}`
+      : '<p class="fine">No Zillow rent index for this ZIP.</p>';
+    const buyMarketBlock = zl.zhvi
+      ? `<dl><dt>All homes<span class="tag">ZHVI, ${esc(zl.zhvi.month)}</span></dt><dd>${moneyK(zl.zhvi.all)}${yoy(zl.zhvi)}</dd>
+         ${Object.entries(zl.zhvi.beds ?? {}).map(([b, v]) => `<dt>${+b >= 5 ? '5BR+' : bedLabel(+b)}</dt><dd>${moneyK(v)}</dd>`).join('')}</dl>${ZILLOW_NOTE}`
+      : '<p class="fine">No Zillow home value index for this ZIP.</p>';
     setSheet(`<div class="cell">
       <h2>${state.mode === 'rent' ? 'Rent here' : 'Home values here'} <span class="badge">ZIP ${esc(z.zip ?? '?')}</span></h2>
       ${state.mode === 'rent' ? `
@@ -144,7 +149,7 @@
         </dl>
         <h3>HUD fair market rent · ZIP · FY2026</h3>
         ${safmr ? `<dl>${[0, 1, 2, 3, 4].map((b) => `<dt>${bedLabel(b)}</dt><dd>${money(safmr['b' + b])}</dd>`).join('')}</dl><p class="fine">40th percentile of rents incl. utilities, a floor more than a median.</p>` : '<p class="fine">No HUD figure for this ZIP.</p>'}
-        <h3>Asking rents</h3>${rentcastBlock}
+        <h3>Asking rents · ZIP</h3>${rentMarketBlock}${providerBlock}
         <h3>From people here <span class="badge">${r.crowd.n}</span></h3>
         ${r.crowd.n ? `<dl>${crowdRows}</dl>` : ''}
         <p class="fine">${r.crowd.n >= MIN_CROWD ? 'This hex shows the crowd median on the map.' : `Shows on the map at ${MIN_CROWD}+ reports. Add yours below.`}</p>
@@ -152,6 +157,7 @@
         <dl>
           <dt>Census median home value<span class="tag">owner estimate, block group, 2020–24</span></dt><dd>${moneyK(r.bg.value)}${r.bg.valueMoe ? ` <span class="tag">±${moneyK(r.bg.valueMoe)}</span>` : ''}</dd>
         </dl>
+        <h3>Typical home values · ZIP</h3>${buyMarketBlock}
         <h3>Appraised values · ZIP</h3>
         ${ap ? `<dl>
           <dt>Median<span class="tag">${ap.n.toLocaleString()} homes</span></dt><dd>${moneyK(ap.median)}</dd>

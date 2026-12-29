@@ -1,206 +1,171 @@
-# ApartRentMap: rethink (plan 2026-12-27, decision 2026-12-28)
+# ApartRentMap: rethink (plan 2026-12-27, revised 2026-12-29)
 
-> **Status:** Jacob chose the $0 plan. The "Decision" section below is what
-> the DFW pilot builds; it overrides the paid-RentCast details in earlier sections.
+> **Status:** building the DFW pilot on **free public data plus our own crowd
+> data, with zero paid or card-backed APIs**. Preview:
+> https://apartrentmap-preview.orph.workers.dev
 
 ## What Jacob actually wants
 
 Pan or draw a box over **any** area and see what rent (and sale price) really
-is there, at the finest grain the data honestly supports, pooled across
-listing sites. Then answer two questions without opening five tabs:
+is there, at the finest grain the data honestly supports. Then answer two
+questions without opening five tabs:
 
 1. **Is this price fair?** For a specific listing, is it high, low or normal
    for this block and unit type?
 2. **Where should I move?** Which nearby pockets give the most for the money?
 
-Users: renters, buyers, landlords setting a price, and people choosing a city
-or neighborhood.
+Users: renters, buyers, landlords setting a price, and people choosing a
+neighborhood.
 
-What ships today (18 hand-picked Texas ZIPs, Census ACS ZIP medians) misses
-all of that: the grain is too coarse, it's limited to three metros, the data is
-1 to 5 years stale, and it can't tell you anything about one listing.
+What shipped before (18 hand-picked Texas ZIPs, Census ZIP medians) missed
+all of that: the grain was too coarse, it covered three metros, the data was
+years stale, and it couldn't say anything about one listing.
 
-## The rule: no scraping
+## Rules
 
-Zillow, Apartments.com, Realtor.com, Redfin and Craigslist all forbid
-automated collection in their terms. CoStar, which owns Apartments.com, has
-sued scrapers and won: a permanent injunction against Apartment Hunters, with
-damages per copied listing and per photo. Zillow's current terms ban automated
-queries, scraping, robots and crawlers. (Zillow's and CoStar's pages return
-403 to our fetcher, so this comes from secondary write-ups of the October 2025
-Zillow terms and CoStar's own press releases, not a direct read.)
+- **No scraping.** Zillow, Apartments.com, Realtor.com, Redfin and Craigslist
+  all forbid automated collection. CoStar (Apartments.com) has sued scrapers
+  and won: a permanent injunction against Apartment Hunters, with damages per
+  listing and per photo. Zillow's terms ban automated queries, scraping,
+  robots and crawlers. (Their pages block our fetcher, so this comes from
+  secondary write-ups and CoStar's press releases, not a direct read.)
+- **No paid or card-backed APIs.** Jacob wants zero spend risk.
+  - **RentCast was dropped:** even its free plan needs a card on file and
+    bills $0.20 per call over quota.
+- **Our own data is the core.** Pasted listing prices and anonymous "what do
+  you pay?" reports are the one dataset nobody can buy.
 
-**We don't scrape, and we don't plan on it.** "Pooled across listing sites"
-has to come from a licensed aggregator that already gathers listings legally,
-plus what users choose to give us.
+## Data sources (all free)
 
-## Legal data sources
+| Source | What it gives | Finest grain | Freshness | Terms |
+|---|---|---|---|---|
+| **Census ACS 5-year** (bulk Summary File, no key) | Median gross rent (B25064) and owner-estimated home value (B25077), with margins of error | **Block group** (bedroom split only at tract/ZIP) | Yearly; a 5-year window, so it lags 2 to 3 years | Public domain |
+| **HUD Small Area FMR FY2026** (HUD's public ArcGIS table, no token) | 40th-percentile gross rent (incl. utilities) by bedroom, 0 to 4 | **ZIP** | Yearly | Public domain. A policy benchmark, more floor than median |
+| **Zillow Research CSVs**: ZORI rent, ZHVI value (overall and by bedrooms 1 to 5) | Smoothed typical asking rent and home value | **ZIP** | Monthly | Free download with attribution, positioned for research. **Use only while the product is free**; get Zillow's written OK or drop it before charging |
+| **Dallas CAD 2026, Tarrant AD 2026** bulk exports | Appraised values, $/sq ft, bedrooms (Dallas) | Parcel, **rolled up to ZIP**; owner names dropped | Yearly | Public records. Tarrant has no property ZIP, so we use homestead (owner-occupied) accounts, whose mailing ZIP is the home's |
+| **Our users** | Listing prices they paste, rents they pay | **Hex (~0.7 km²)** | Live | Ours; anonymous, with a consent checkbox on pastes |
 
-| Source | What it gives | Finest grain | Freshness | Cost | Terms |
-|---|---|---|---|---|---|
-| **RentCast API** | Active rental and sale listings (address, lat/lon, price, beds, baths, listed date); rent and value AVM per address; market stats | **Single listing / address.** Search by lat/lon + radius | Listings updated at least daily; 12M+ rental listing records | Free 50 req/mo; **Foundation $74/mo** for 1,000 req; Growth $199/mo for 5,000; Scale $449/mo for 25,000. Overage $0.20 to $0.015 per request. Only HTTP 200s billed, unused requests don't roll over, **no hard cap** | API terms §1 allow displaying, distributing and reselling the data, including in public commercial apps, and storing it. §3.4: no attribution required. §2 requires reasonable anti-scraping measures on our side. §7: they can make us delete specific data on 30 days' notice |
-| **Census ACS 5-year** | Median gross rent (B25064), rent by bedrooms (B25031), home value (B25077), with margins of error | **Block group** for overall median rent and value; tract or ZIP for the bedroom split (small cells get suppressed) | Yearly; describes a 5-year window, so it lags the market by about 2 to 3 years | Free; free API key | Public domain |
-| **HUD Small Area FMR** | 40th-percentile gross rent by bedroom (0 to 4 BR) | **ZIP** (inside metro areas) | Yearly (FY2026 is current) | Free; free bearer token from HUD User | Public domain. A policy benchmark: a floor for "reasonable," not a market median |
-| **Zillow Research CSVs** (ZORI rent, ZHVI value) | Smoothed typical rent and home-value index | **ZIP**, plus neighborhood and city for ZHVI | Monthly (around the 16th) | Free download | Attribution required. Zillow positions the downloads for research; commercial use isn't clearly licensed. **Ask Zillow Research in writing before using this in a paid product.** Fine for a free MVP with attribution |
-| **MLS feeds** (RESO Web API via Bridge, Spark, Trestle) | Sold prices, closed leases, the most accurate data there is | Listing | Real time | Each MLS charges its own fee, and you need a sponsoring **broker** for an IDX/VOW license | IDX rules bar handing the database to outside parties, and displays must be broker-controlled. **Not viable for a nationwide map** without becoming, or partnering with, a brokerage. Revisit if an agent partner turns up |
-| **ATTOM** | Rental AVM for 72M single-family homes, plus property and tax records | Address | Varies | Sales quote only; no public price | License terms set per contract. Enterprise-shaped; skip for now |
-| **Our own pastes** (below) | Real asking or actual rent a user reports | Address | Live | Free | Ours, with consent in the paste form |
+**Texas is a non-disclosure state:** sale prices aren't public. The buy side
+leans on Zillow ZHVI and appraisals and says so in the UI.
 
-**Bottom line: RentCast is the only source that's legal, listing-level,
-nationwide, priced for one person, and allows public display.** Everything
-else is a free baseline to fill gaps and to show "official" context.
+Ruled out for now:
+- **MLS feeds** (RESO via Bridge/Spark/Trestle): need a sponsoring broker and
+  per-MLS fees, and IDX rules bar redistribution.
+- **ATTOM**: sales-quote only.
 
-## The finest grain each source can honestly support
+## Finest honest grain, and showing uncertainty
 
-- **Listings (RentCast + pastes): hex cells.** We bin listings into H3 hexagons:
-  res 9 (~0.1 km², about a few blocks) when the visible area has enough
-  listings, res 8 (~0.7 km²) otherwise. A cell is shown only when it holds
-  **at least 5 comparable listings** (same bedroom count, active in the last
-  90 days). Fewer than that and the map falls back to the next level up.
-- **ACS: block group** for overall median rent and value, **tract** for the
-  bedroom split. Always shown with its margin of error.
-- **HUD SAFMR and Zillow ZORI: ZIP.** A baseline layer, never presented as
-  block-level.
+- **Map grid:** H3 res-8 hexes (~0.7 km²). Each hex shows its nearest Census
+  block group's value. That's block-group grain drawn on a hex grid, and the
+  UI says so.
+- **Crowd outranks Census** in a hex once it has **5+ reports** in the last
+  24 months. Those hexes get an outline.
+- **ZIP-level layers** (HUD, Zillow, appraisal) appear in tap detail and the
+  price check, always labeled "ZIP", never painted as block-level.
+- **Opacity = confidence:**
+  - ACS: from the margin of error; at half the estimate or worse, the hex is faint.
+  - Crowd: from the report count.
+  - Census-suppressed block groups are left nearly clear.
+- **Verdict honesty:** low-confidence verdicts read "Looks low / fair / high",
+  name their benchmark and grain, and list every other source for context.
 
-### Showing uncertainty on the map
+## Price check: paste a listing, get a verdict
 
-- **Color = median price. Opacity = confidence.** Confidence comes from the
-  listing count *n* and the spread (IQR). A thin, noisy cell looks washed out.
-- **Hatching** marks any cell filled from a coarser source (tract or ZIP), so
-  it's obvious it isn't block-level.
-- **Tapping a cell** shows: median, middle 50% range, *n*, data age, and source
-  mix ("31 listings, RentCast, last 60 days; ACS tract median $1,640 ± $120").
-- **Asking vs. actual.** Listing prices are *asking* rents, and ACS reports what
-  current tenants *pay*. The gap between them is useful ("new leases here run
-  18% above what current tenants pay") and gets labeled, not blended away.
+1. The user pastes a listing link **or** types an address, then adds price,
+   bedrooms, and sq ft for a purchase.
+2. **We never fetch the listing page.** Most sites put the address in the
+   URL path, so we parse the text. Building-name URLs (Apartments.com) ask the
+   user to type the address.
+3. The free Census Geocoder places it, which gives us the hex, block group and ZIP.
+4. **Rent benchmarks**, in order:
+   1. Crowd median for that bedroom count in the hex and its ring (5+ reports).
+   2. Any plugged-in provider (none yet).
+   3. HUD SAFMR for that bedroom count.
 
-## User side: paste a listing, get a verdict
+   Context lines: Zillow ZORI (ZIP, all sizes) and the ACS block group.
+5. **Buy benchmarks**, in order:
+   1. Zillow ZHVI for that bedroom count (ZIP).
+   2. Appraised $/sq ft × sq ft.
+   3. Appraised median by bedrooms, then overall.
 
-1. The user pastes a listing URL **or** types an address, then adds price,
-   beds and baths.
-2. We **don't fetch the URL.** Fetching a Zillow page would be scraping. The
-   address is already in the URL slug of most listing sites
-   (`/homedetails/123-Main-St-Austin-TX-78704/...`), so we parse that string
-   locally, and the user fills or confirms the rest.
-3. We geocode with the free Census Geocoder (no key), then compare:
-   - comparable listings in the same hex and ring (from our cache),
-   - one RentCast rent AVM call for that address (1 request),
-   - the ACS block group and the HUD SAFMR for context.
-4. The verdict: **"Low / Fair / High for 2BR within ~0.3 mi"**, with the
-   percentile ("pricier than 78% of 23 comparable 2BRs"), the confidence, and
-   the three closest comps.
-5. **Every paste grows the dataset.** We store address, price, beds, baths,
-   date, and whether the price is asking or signed. It goes into a separate
-   "community" layer, shown only once a cell has enough points, and never as a
-   single person's address. One optional extra tap ("I signed at $X") gives us
-   *actual* lease prices, which no free source has.
+   Context: the ACS block group.
+6. With consent, the asking price joins the crowd layer as `asking`. Only the
+   hex is stored, never the address.
 
-Abuse control: a rate limit per IP (already built), outlier rejection against
-the cell's range, and pastes kept out of the median until the cell has more
-than 5 points.
+**"What do you pay?"** form: rent, bedrooms, move-in month, and a spot picked
+by moving the map under a circle (or "use my location", resolved on the
+phone). We store the hex only. Spam controls:
+- a salted IP hash with a cap of 5 reports a day;
+- a per-IP rate limit;
+- outlier rejection against the block group and the hex's crowd median.
 
-## Decision (2026-12-28): $0 plan, DFW pilot
+**Seeding:** Jacob's own network can add reports to light up a few
+neighborhoods first.
 
-Jacob chose **no paid RentCast**. The pilot runs on a $0 stack:
+## Plugging in a listings provider later
 
-1. **RentCast free Developer plan, market stats only.** One
-   `GET /v1/markets?zipCode=` call per ZIP returns average and median rent and
-   listing counts, by bedroom. That covers **45 DFW ZIPs, refreshed once a
-   month**, cached in D1. **No listing or AVM calls.** Every RentCast plan,
-   the free one included, bills $0.20 for each call over the quota, so a
-   **hard cap in code blocks call 46 and beyond** in a calendar month
-   (`src/lib/rentcastBudget.js`, with a test). Jacob creates the free account
-   and stores the key as Keychain `albin/rentcast-api-key`. Until then the
-   layer reads "not connected yet" and tests run on fixtures.
-2. **Free fine-grain layers:**
-   - Census ACS 2020 to 2024 median gross rent and median home value at
-     **block group**, with margin of error (bulk Summary File, no key).
-   - HUD FY2026 Small Area FMRs by **ZIP** (HUD's public ArcGIS table, no
-     token).
-   - **Appraisal values** for the buy side: Dallas CAD 2026 and Tarrant AD
-     bulk exports, rolled up to ZIP (median, middle 50%, $/sq ft; owner names
-     dropped). Tarrant's export has no property ZIP, so it uses homestead
-     (owner-occupied) accounts, whose mailing ZIP is the home's ZIP.
-   - **Texas is a non-disclosure state**: sale prices aren't public, so the UI
-     says appraisal value isn't sale price.
-3. **Our own data:**
-   - The paste-a-listing check (fair, high or low). It parses the address from
-     the URL text only and never fetches the listing page; the free Census
-     Geocoder places it.
-   - An anonymous 20-second "what do you pay?" form: rent, bedrooms, a spot on
-     the map snapped to a hex (about 0.7 km²), and move-in month. No names or
-     emails. It stores a salted hash of the IP for spam limits, never the IP.
-   - **Crowd entries outrank other layers** in a hex once it has at least 5.
-4. **Uncertainty:** hex opacity follows confidence (margin of error for ACS,
-   count for crowd). Each layer is labeled with its source and grain.
-5. **No scraping** of Zillow, Apartments.com or Craigslist. **Zillow ZORI is
-   allowed only while the product is free**; drop it, or get Zillow's written
-   OK, before charging. (Not loaded in the pilot.)
-6. **Phone-first:** checked at iPhone width.
+`src/dataSources/providers.js` is an empty registry. A provider is one
+object:
+- `id`, `label`, `monthlyCap`, `zipCount`;
+- `isConfigured(env)`;
+- `fetchZip(zip)`, which returns `{ n, beds: { 0..4: { median, n } } }`.
 
-### Architecture
+Adding one wires up the rest:
+- The daily cron (`src/refresh.js`) fills `provider_stats` (cron only, never
+  from a visitor's request).
+- `src/lib/providerBudget.js` enforces a hard monthly cap before any network
+  call. Tests prove call N+1 is blocked.
+- Tap detail and the price check show it as a bedroom-matched benchmark ahead
+  of HUD.
 
-- `scripts/build-dfw.mjs` (run from a dev machine, data is yearly) turns the
-  raw public files into D1 rows:
-  - `bg`: block groups with rent and value, plus margins of error.
-  - `hex`: H3 res-8 cells, each assigned to its nearest block group.
-  - `zip_stats`: SAFMR, appraisal and RentCast per ZIP.
-- Crowd entries go in `reports`; `rentcast_usage` holds the monthly cap.
-- The Worker reads only from D1, except for two calls:
-  - The free Census Geocoder, called on a paste check.
-  - RentCast, called **only from the cron**, inside the cap.
-- The frontend is Leaflet plus h3-js (vendored), with hexes drawn client-side.
+Only plug one in if it earns money, its terms allow public display, and it
+needs no card-backed overage risk.
 
-### Monthly cost
+## Architecture
 
-**$0.** Cloudflare free tier, free government data, and RentCast's free plan
-held under its quota by the cap.
+- `scripts/build-dfw.mjs` (dev machine, yearly; Zillow monthly) turns the
+  public files into D1 rows: `bg`, `hex` and `zip_stats`.
+  `scripts/appraisal/*.py` roll the appraisal exports up to ZIP.
+- The Worker reads only from D1. Its one outbound call is the free Census
+  Geocoder on a price check.
+- The frontend is Leaflet plus h3-js (vendored) on OpenStreetMap tiles.
+  Phone-first, checked at iPhone width.
+- The preview is a separate Worker and D1 (`wrangler deploy --env preview`);
+  production stays on the old map until merged and deployed.
+
+**Monthly cost: $0** (Cloudflare free tier, free public data).
 
 ## Who's already doing this
 
 | Product | What it does | Gap we fill |
 |---|---|---|
-| **Zillow Rent Zestimate** | Per-home rent estimate, Zillow's own inventory | No area-pooled "what does a 2BR cost on these blocks" view; shows one platform only; no fairness verdict on someone else's listing |
-| **RentCast** (web app) | Rent estimate and comps per address, market stats by ZIP | Built for landlords; per-address lookup, not a map you pan |
-| **Rentometer** | Radius comps for an address; Pro is about $199/yr or $29/mo (their pages disagree) | Paywalled after a few lookups; no map of the whole area; no community lease prices |
+| **Zillow Rent Zestimate** | Per-home rent estimate, Zillow's own inventory | No area view of "what a 2BR costs on these blocks"; one platform; no verdict on someone else's listing |
+| **Rentometer** | Radius comps for an address; Pro about $199/yr or $29/mo (their pages disagree) | Paywalled after a few lookups; no map; no community lease prices |
 | **HelloData** | Multifamily unit-level comps for operators; $300/user/mo | Enterprise; not for renters |
 
-**Honest take:** the data is the same RentCast-grade data others resell, so
-data alone isn't the moat. What would be different:
-1. **Free, map-first and phone-first** for renters. Pan anywhere and get a
-   verdict in seconds.
-2. **Paste any listing from any site** and get a verdict. Nobody else stays
-   platform-neutral like that.
-3. **Real signed-lease prices** from the community layer, plus the
-   asking-vs-paying gap. That's the one dataset nobody can buy, and it grows
-   with use.
-4. **Honest uncertainty**: we show *n* and spread, and never fake block-level
-   precision.
+What would make this different:
+1. **Free, map-first, phone-first** for renters.
+2. **Paste any listing from any site** for a verdict; platform-neutral.
+3. **Real rents people pay**, plus the asking-vs-paying gap, from the crowd
+   layer. This grows with use, and nobody can buy it.
+4. **Honest uncertainty**: grain and confidence on everything.
 
 ## Who pays
 
-- **Renters and buyers: free.** That's the growth loop that feeds the community layer.
+- **Renters and buyers: free.** They feed the crowd layer.
 - **Landlords and small investors** (most likely): about $10 to $20/mo for
-  pricing reports on their own units, rent-change alerts, and the
-  asking-vs-paying gap. This competes directly with Rentometer Pro, so it's
-  proven demand at a known price.
-- **Relocation and HR teams**: neighborhood comparison reports per employee
-  move. Higher price, fewer customers, sales effort.
-- **Agents**: leads from "where should I move" users. A later option, and it
-  could open an MLS partnership.
+  pricing reports, rent-change alerts and the asking-vs-paying gap. This is
+  Rentometer Pro's market.
+- **Relocation/HR**: neighborhood comparison reports. Higher price, sales effort.
+- **Agents**: "where should I move" leads, later. Could open an MLS partnership.
+
+Charging means dropping Zillow data or getting Zillow's written OK first.
 
 ## Risks
 
-- RentCast's §7 deletion right and repricing: we depend on one vendor. Keep
-  ACS, HUD and community data as a floor that works without it.
-- Zillow CSV commercial use is unclear: get written OK before charging, or drop ZORI.
-- Fair-housing: never label areas by who lives there. Price only.
-- No hard spending cap at RentCast: the in-code budget is the only guard, so
-  test it before turning on billing.
-
-## Original paid option (not chosen)
-
-The original plan was RentCast Foundation ($74/mo, 1,000 requests) for
-listing-level data: weekly pulls of one metro, hex cells built from real
-listings, and an AVM check per paste. It's still the upgrade path if the free
-pilot proves out.
+- **Cold start:** until hexes reach 5 reports, verdicts lean on HUD and
+  Zillow ZIP figures. HUD includes utilities and runs high in some ZIPs.
+  Seeding through Jacob's network is the fix.
+- **Zillow terms:** free product only (see above).
+- **Fair housing:** never label areas by who lives there. Price only.
+- **Crowd abuse:** daily caps, rate limits and outlier checks; no accounts yet.

@@ -2,16 +2,17 @@
 //
 // Reads come only from D1. Two outbound calls exist:
 //   - the free Census Geocoder, on a price check (no key, no cost);
-//   - RentCast, from the cron ONLY (src/refresh.js), inside a hard monthly cap.
-// No visitor request can cause a RentCast call.
+// No paid or card-backed API is used. Optional providers (src/dataSources/
+// providers.js, empty in the pilot) would run from the cron only, never from a
+// visitor's request.
 
 import { latLngToCell, gridDisk } from 'h3-js';
 import { checkRateLimit } from './lib/ratelimit.js';
 import { incrementCounter, getCounters } from './lib/usage.js';
-import { refreshRentcast } from './refresh.js';
+import { refreshProviders } from './refresh.js';
+import { PROVIDERS } from './dataSources/providers.js';
 import { parseListingUrl, zipFromAddress } from './lib/listingUrl.js';
 import { rentVerdict, buyVerdict, median, MIN_CROWD } from './lib/verdict.js';
-import { callsThisMonth, MONTHLY_CAP } from './lib/rentcastBudget.js';
 import { validMoveIn } from './lib/validate.js';
 
 const HEX_RES = 8;
@@ -33,7 +34,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(refreshRentcast(env.DB, env).then((r) => console.log('rentcast refresh', JSON.stringify(r))));
+    if (PROVIDERS.length) ctx.waitUntil(refreshProviders(env.DB, env).then((r) => console.log('provider refresh', JSON.stringify(r))));
   },
 };
 
@@ -111,27 +112,17 @@ async function handleCell(url, env) {
 }
 
 async function handleMeta(env) {
-  const z = await env.DB.prepare(
-    `SELECT COUNT(*) AS zips, SUM(rentcast_enabled) AS rc_zips, SUM(rentcast_json IS NOT NULL) AS rc_have, MAX(rentcast_month) AS rc_month FROM zip_stats`
-  ).first();
   const reports = await env.DB.prepare('SELECT COUNT(*) AS n FROM reports').first();
   return json({
     area: 'Dallas & Tarrant counties, TX',
     bounds: DFW_BOUNDS,
     reports: reports?.n ?? 0,
-    rentcast: {
-      connected: Boolean(env.RENTCAST_API_KEY),
-      zips: z?.rc_zips ?? 0,
-      loaded: z?.rc_have ?? 0,
-      month: z?.rc_month ?? null,
-      callsThisMonth: await callsThisMonth(env.DB),
-      cap: MONTHLY_CAP,
-    },
+    providers: PROVIDERS.map((p) => ({ id: p.id, label: p.label, configured: p.isConfigured(env) })),
     sources: [
       { id: 'acs', label: 'Census ACS 2020–24 (5-yr)', grain: 'block group', note: 'Median gross rent and owner-estimated home value, all unit sizes. Lags the market 2–3 years.' },
       { id: 'safmr', label: 'HUD Small Area FMR FY2026', grain: 'ZIP', note: '40th-percentile gross rent by bedrooms.' },
       { id: 'appraisal', label: 'Dallas CAD 2026 / Tarrant AD 2026', grain: 'ZIP', note: 'Appraised values. Texas is a non-disclosure state: sale prices are not public, and appraisals often run below them.' },
-      { id: 'rentcast', label: 'RentCast market stats', grain: 'ZIP', note: 'Asking rents by bedrooms, 45 ZIPs, monthly.' },
+      { id: 'zillow', label: 'Zillow ZORI (rent) and ZHVI (home value)', grain: 'ZIP', note: 'Free research CSVs, monthly, with attribution. Used only while this product is free.' },
       { id: 'crowd', label: 'People on this site', grain: 'hex (~0.7 km²)', note: `Anonymous. Replaces Census on the map once a hex has ${MIN_CROWD}+ reports.` },
     ],
   });
@@ -184,12 +175,13 @@ async function handleCheck(body, ip, env) {
     const crowd = h3 && place ? await crowdNear(env, h3, beds) : [];
     result = rentVerdict({
       price, beds, crowd,
-      rentcast: z?.rentcast?.beds?.[beds] ?? null,
+      market: (z?.providers ?? []).map((p) => ({ label: p.label, ...(p.stats?.beds?.[beds] ?? {}) })),
       safmr: z?.safmr?.[`b${beds}`] ?? null,
+      zori: z?.zillow?.zori ?? null,
       acs: place?.bg ? { rent: place.bg.rent, moe: place.bg.rentMoe } : null,
     });
   } else {
-    result = buyVerdict({ price, beds, sqft, appraisal: z?.appraisal ?? null, acs: place?.bg ? { value: place.bg.value, moe: place.bg.valueMoe } : null });
+    result = buyVerdict({ price, beds, sqft, zhvi: z?.zillow?.zhvi ?? null, appraisal: z?.appraisal ?? null, acs: place?.bg ? { value: place.bg.value, moe: place.bg.valueMoe } : null });
   }
 
   let shared = false;
@@ -263,7 +255,11 @@ async function zipRow(env, zip) {
   const r = await env.DB.prepare('SELECT * FROM zip_stats WHERE zip = ?1').bind(zip).first();
   if (!r) return null;
   const parse = (s) => (s ? JSON.parse(s) : null);
-  return { zip: r.zip, safmr: parse(r.safmr_json), appraisal: parse(r.appraisal_json), rentcast: parse(r.rentcast_json), rentcastMonth: r.rentcast_month, rentcastEnabled: !!r.rentcast_enabled };
+  const { results: prov } = await env.DB.prepare('SELECT provider, month, json FROM provider_stats WHERE zip = ?1').bind(zip).all();
+  const providers = (prov ?? [])
+    .map((x) => ({ id: x.provider, label: PROVIDERS.find((p) => p.id === x.provider)?.label, month: x.month, stats: parse(x.json) }))
+    .filter((x) => x.label);
+  return { zip: r.zip, safmr: parse(r.safmr_json), appraisal: parse(r.appraisal_json), zillow: parse(r.zillow_json), providers };
 }
 
 /** Crowd rents in a hex and its ring of neighbors, optionally for one bed count. */

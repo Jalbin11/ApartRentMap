@@ -24,10 +24,12 @@ const BED_LABEL = ['studio', '1BR', '2BR', '3BR', '4BR+'];
 export const bedLabel = (b) => BED_LABEL[Math.max(0, Math.min(4, b))];
 
 /**
- * @param {{price:number, beds:number, crowd:number[], rentcast?:{median?:number,avg?:number,n?:number}|null,
- *          safmr?:number|null, acs?:{rent:number|null, moe:number|null}|null}} i
+ * @param {{price:number, beds:number, crowd:number[],
+ *          market?: Array<{label:string, median:number, n?:number}>,  // optional providers, bedroom-matched
+ *          safmr?:number|null, zori?:{value:number, month:string}|null,
+ *          acs?:{rent:number|null, moe:number|null}|null}} i
  */
-export function rentVerdict({ price, beds, crowd = [], rentcast = null, safmr = null, acs = null }) {
+export function rentVerdict({ price, beds, crowd = [], market = [], safmr = null, zori = null, acs = null }) {
   const label = bedLabel(beds);
   const bench = [];
   if (crowd.length >= MIN_CROWD) {
@@ -39,12 +41,12 @@ export function rentVerdict({ price, beds, crowd = [], rentcast = null, safmr = 
       confidence: crowd.length >= 10 ? 'high' : 'medium',
     });
   }
-  const rc = rentcast?.median ?? rentcast?.avg;
-  if (rc) {
+  for (const m of market) {
+    if (!m?.median) continue;
     bench.push({
-      key: 'rentcast', value: rc, grain: 'ZIP', n: rentcast.n ?? null,
-      label: `RentCast median asking rent, ${label}, this ZIP${rentcast.n ? ` (${rentcast.n} listings)` : ''}`,
-      verdict: band(price / rc, 0.9, 1.12), confidence: (rentcast.n ?? 0) >= 20 ? 'medium' : 'low',
+      key: 'market', value: m.median, grain: 'ZIP', n: m.n ?? null,
+      label: `${m.label}, ${label}, this ZIP${m.n ? ` (${m.n} listings)` : ''}`,
+      verdict: band(price / m.median, 0.9, 1.12), confidence: (m.n ?? 0) >= 20 ? 'medium' : 'low',
     });
   }
   if (safmr) {
@@ -53,6 +55,12 @@ export function rentVerdict({ price, beds, crowd = [], rentcast = null, safmr = 
       key: 'safmr', value: safmr, grain: 'ZIP',
       label: `HUD fair market rent (40th percentile, incl. utilities), ${label}, this ZIP`,
       verdict: band(price / safmr, 0.85, 1.3), confidence: 'low',
+    });
+  }
+  if (zori?.value) {
+    bench.push({
+      key: 'zori', value: zori.value, grain: 'ZIP', context: true,
+      label: `Zillow typical asking rent (ZORI), all sizes, this ZIP, ${zori.month}`,
     });
   }
   if (acs?.rent) {
@@ -74,8 +82,24 @@ export function rentVerdict({ price, beds, crowd = [], rentcast = null, safmr = 
  * Buy side. Texas is a non-disclosure state: sale prices aren't public, so we
  * compare against appraisal-district values, which often trail the market.
  */
-export function buyVerdict({ price, beds, sqft, appraisal = null, acs = null }) {
+export function buyVerdict({ price, beds, sqft, zhvi = null, appraisal = null, acs = null }) {
   const bench = [];
+  // Zillow ZHVI: typical (35th-65th percentile) value, smoothed, by bedrooms when
+  // Zillow publishes it for this ZIP. Market-based, so it leads; appraisals trail.
+  const zb = zhvi?.beds?.[String(Math.min(5, Math.max(1, beds)))];
+  if (zb) {
+    bench.push({
+      key: 'zhvi_beds', value: zb, grain: 'ZIP',
+      label: `Zillow typical ${beds >= 5 ? '5+BR' : bedLabel(Math.max(1, beds))} home value (ZHVI), this ZIP, ${zhvi.month}`,
+      verdict: band(price / zb, 0.85, 1.2), confidence: 'medium',
+    });
+  } else if (zhvi?.all) {
+    bench.push({
+      key: 'zhvi', value: zhvi.all, grain: 'ZIP',
+      label: `Zillow typical home value (ZHVI), all sizes, this ZIP, ${zhvi.month}`,
+      verdict: band(price / zhvi.all, 0.75, 1.4), confidence: 'low',
+    });
+  }
   if (appraisal) {
     const b = appraisal.beds?.[String(Math.min(4, beds))];
     if (sqft && appraisal.psf) {

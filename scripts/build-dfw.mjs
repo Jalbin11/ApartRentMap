@@ -13,6 +13,11 @@
 //   safmr.json      HUD FY2026 SAFMR table rows for Dallas + Fort Worth metros
 //   dcad_zip.json   scripts/appraisal/dcad_agg.py output
 //   tad_zip.json    scripts/appraisal/tad_agg.py output
+//   Zip_zori_uc_sfrcondomfr_sm_month.csv                      Zillow ZORI (rent)
+//   Zip_zhvi_uc_sfrcondo_tier_0.33_0.67_sm_sa_month.csv       Zillow ZHVI (value)
+//   Zip_zhvi_bdrmcnt_{1..5}_uc_sfrcondo_tier_0.33_0.67_sm_sa_month.csv  ZHVI by bedrooms
+//   (files.zillowstatic.com/research/public_csvs/{zori,zhvi}/...; free research
+//   data with attribution: fine while the product is free, ask Zillow before charging)
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -28,7 +33,6 @@ const read = (f) => readFileSync(path.join(dataDir, f), 'utf8').replace(/^\uFEFF
 
 export const COUNTIES = { '48113': 'Dallas', '48439': 'Tarrant' };
 export const HEX_RES = 8;
-const RENTCAST_ZIP_COUNT = 45;
 const MAX_HEX_KM = 3;
 
 // --- block groups -----------------------------------------------------------
@@ -113,19 +117,64 @@ for (const f of JSON.parse(read('safmr.json')).features) {
   if (!/(Dallas|Fort Worth).*TX/.test(a.FMR_NAME) || !a.ID) continue;
   safmr.set(a.ID, { metro: a.FMR_NAME, b0: a.SAFMR_0BR, b1: a.SAFMR_1BR, b2: a.SAFMR_2BR, b3: a.SAFMR_3BR, b4: a.SAFMR_4BR });
 }
+// Zillow research CSVs: latest month per ZIP, plus the value 12 months earlier.
+function splitCsv(line) {
+  const out = [];
+  let cur = '';
+  let q = false;
+  for (const ch of line) {
+    if (ch === '"') q = !q;
+    else if (ch === ',' && !q) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+function readZillow(file, wanted) {
+  const lines = read(file).split('\n');
+  const head = splitCsv(lines[0]);
+  const zi = head.indexOf('RegionName');
+  const si = head.indexOf('State');
+  const firstDate = head.findIndex((h) => /^\d{4}-\d{2}-\d{2}$/.test(h));
+  const out = new Map();
+  for (const l of lines.slice(1)) {
+    if (!l.includes(',TX,')) continue;
+    const c = splitCsv(l);
+    const zip = c[zi]?.padStart(5, '0');
+    if (c[si] !== 'TX' || !wanted.has(zip)) continue;
+    let last = -1;
+    for (let i = c.length - 1; i >= firstDate; i--) if (c[i] !== '' && c[i] != null) { last = i; break; }
+    if (last < 0) continue;
+    const v = Math.round(Number(c[last]));
+    const prev = last - 12 >= firstDate && c[last - 12] ? Number(c[last - 12]) : null;
+    out.set(zip, { value: v, month: head[last].slice(0, 7), yoy: prev ? Math.round(((v - prev) / prev) * 1000) / 10 : null });
+  }
+  return out;
+}
+
 const dcad = JSON.parse(read('dcad_zip.json'));
 const tad = JSON.parse(read('tad_zip.json'));
 
 const zipSet = new Set([...bgs.values()].map((b) => b.zip).filter(Boolean));
+const zori = readZillow('Zip_zori_uc_sfrcondomfr_sm_month.csv', zipSet);
+const zhvi = readZillow('Zip_zhvi_uc_sfrcondo_tier_0.33_0.67_sm_sa_month.csv', zipSet);
+const zhviBeds = [1, 2, 3, 4, 5].map((b) => readZillow(`Zip_zhvi_bdrmcnt_${b}_uc_sfrcondo_tier_0.33_0.67_sm_sa_month.csv`, zipSet));
+function zillowFor(zip) {
+  const r = zori.get(zip);
+  const v = zhvi.get(zip);
+  const beds = {};
+  zhviBeds.forEach((m, i) => { const x = m.get(zip); if (x) beds[i + 1] = x.value; });
+  if (!r && !v) return null;
+  return {
+    zori: r ? { value: r.value, month: r.month, yoy: r.yoy } : null,
+    zhvi: v ? { all: v.value, month: v.month, yoy: v.yoy, beds } : null,
+  };
+}
 const zips = [...zipSet].map((zip) => {
   const c = zcta.get(zip);
   const appraisal = dcad[zip] ? { ...dcad[zip], district: 'Dallas CAD 2026' } : tad[zip] ? { ...tad[zip], district: 'Tarrant AD 2026 (homesteads)' } : null;
-  return { zip, lat: c?.lat ?? null, lon: c?.lon ?? null, safmr: safmr.get(zip) ?? null, appraisal, renters: tenureZip.get(zip)?.[0] ?? 0 };
+  return { zip, lat: c?.lat ?? null, lon: c?.lon ?? null, safmr: safmr.get(zip) ?? null, appraisal, zillow: zillowFor(zip), renters: tenureZip.get(zip)?.[0] ?? 0 };
 });
-// RentCast free plan: the 45 ZIPs with the most renter households.
-const rentcastZips = new Set(
-  zips.filter((z) => z.lat != null).sort((a, b) => b.renters - a.renters).slice(0, RENTCAST_ZIP_COUNT).map((z) => z.zip)
-);
 
 // --- SQL ----------------------------------------------------------------------
 const q = (v) => (v == null ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`);
@@ -148,14 +197,13 @@ insertRows(
 );
 insertRows(
   'zip_stats',
-  ['zip', 'lat', 'lon', 'renters', 'safmr_json', 'appraisal_json', 'rentcast_enabled'],
-  zips.map((z) => [z.zip, z.lat, z.lon, z.renters, z.safmr && JSON.stringify(z.safmr), z.appraisal && JSON.stringify(z.appraisal), rentcastZips.has(z.zip) ? 1 : 0]),
-  // Keep RentCast results already fetched; refresh only the public-data columns.
-  ' ON CONFLICT(zip) DO UPDATE SET lat=excluded.lat, lon=excluded.lon, renters=excluded.renters, safmr_json=excluded.safmr_json, appraisal_json=excluded.appraisal_json, rentcast_enabled=excluded.rentcast_enabled'
+  ['zip', 'lat', 'lon', 'renters', 'safmr_json', 'appraisal_json', 'zillow_json'],
+  zips.map((z) => [z.zip, z.lat, z.lon, z.renters, z.safmr && JSON.stringify(z.safmr), z.appraisal && JSON.stringify(z.appraisal), z.zillow && JSON.stringify(z.zillow)]),
+  ' ON CONFLICT(zip) DO UPDATE SET lat=excluded.lat, lon=excluded.lon, renters=excluded.renters, safmr_json=excluded.safmr_json, appraisal_json=excluded.appraisal_json, zillow_json=excluded.zillow_json'
 );
 
 const withRent = [...bgs.values()].filter((b) => b.rent != null).length;
-console.log(`${bgs.size} block groups (${withRent} with rent), ${hexes.size} hexes, ${zips.length} ZIPs (${[...zips].filter((z) => z.safmr).length} with SAFMR, ${[...zips].filter((z) => z.appraisal).length} with appraisal), ${rentcastZips.size} RentCast ZIPs`);
+console.log(`${bgs.size} block groups (${withRent} with rent), ${hexes.size} hexes, ${zips.length} ZIPs (${[...zips].filter((z) => z.safmr).length} with SAFMR, ${[...zips].filter((z) => z.appraisal).length} with appraisal, ${zips.filter((z) => z.zillow?.zori).length} with ZORI, ${zips.filter((z) => z.zillow?.zhvi).length} with ZHVI)`);
 
 const out = path.join(dataDir, 'dfw.sql');
 writeFileSync(out, sql.join('\n') + '\n');

@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS hex (
 );
 CREATE INDEX IF NOT EXISTS idx_hex_lat ON hex(lat);
 
--- Per-ZIP layers. RentCast columns are written only by the cron (src/refresh.js).
+-- Per-ZIP public layers, loaded by scripts/build-dfw.mjs.
 CREATE TABLE IF NOT EXISTS zip_stats (
   zip              TEXT PRIMARY KEY,
   lat              REAL,
@@ -36,9 +36,7 @@ CREATE TABLE IF NOT EXISTS zip_stats (
   renters          INTEGER,
   safmr_json       TEXT,          -- HUD FY2026 SAFMR by bedrooms
   appraisal_json   TEXT,          -- appraisal district roll-up (not sale prices)
-  rentcast_enabled INTEGER NOT NULL DEFAULT 0,
-  rentcast_json    TEXT,          -- RentCast market stats by bedrooms
-  rentcast_month   TEXT           -- 'YYYY-MM' of the last successful fetch
+  zillow_json      TEXT           -- Zillow ZORI rent + ZHVI value (free research CSVs)
 );
 
 -- Anonymous crowd reports: what people pay (form) or listing prices (paste).
@@ -57,10 +55,21 @@ CREATE TABLE IF NOT EXISTS reports (
 CREATE INDEX IF NOT EXISTS idx_reports_h3 ON reports(h3);
 CREATE INDEX IF NOT EXISTS idx_reports_ip ON reports(ip_hash, created_at);
 
--- Hard monthly cap on RentCast calls (see src/lib/rentcastBudget.js).
-CREATE TABLE IF NOT EXISTS rentcast_usage (
-  month TEXT PRIMARY KEY,          -- 'YYYY-MM' (UTC)
-  calls INTEGER NOT NULL
+-- Optional data providers (src/dataSources/providers.js). Empty in the $0 pilot.
+CREATE TABLE IF NOT EXISTS provider_stats (
+  provider TEXT NOT NULL,
+  zip      TEXT NOT NULL,
+  month    TEXT NOT NULL,          -- 'YYYY-MM' fetched
+  json     TEXT NOT NULL,          -- { n, updated, beds: { 0..4: { median, n } } }
+  PRIMARY KEY (provider, zip)
+);
+
+-- Hard monthly cap per provider (src/lib/providerBudget.js).
+CREATE TABLE IF NOT EXISTS provider_usage (
+  provider TEXT NOT NULL,
+  month    TEXT NOT NULL,          -- 'YYYY-MM' (UTC)
+  calls    INTEGER NOT NULL,
+  PRIMARY KEY (provider, month)
 );
 
 CREATE TABLE IF NOT EXISTS usage_counters (

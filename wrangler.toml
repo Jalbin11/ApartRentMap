@@ -24,14 +24,12 @@ database_id = "36b12855-23d1-4ad2-8e55-06da261353b3"
 binding = "RATE_LIMIT_KV"
 id = "05638eed1f824158a51c855435d232d8"
 
-# Daily cron: refreshes RentCast market stats for ZIPs not yet fetched this
-# month, at most 15 per run and 45 per month (hard cap in src/lib/rentcastBudget.js).
-# The only place RentCast is ever called.
+# Daily cron: refreshes optional data providers (src/dataSources/providers.js).
+# None are configured in the $0 pilot, so it does nothing.
 [triggers]
 crons = ["0 8 * * *"]
 
 # Secrets (never in this file):
-#   RENTCAST_API_KEY  free Developer plan key; refresh is skipped until set.
 #   IP_SALT           random string for hashing IPs in spam limits.
 
 # Preview: a separate Worker + D1 so the DFW pilot can be tried without
