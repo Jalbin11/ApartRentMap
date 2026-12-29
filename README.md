@@ -1,139 +1,55 @@
-# ApartRentMap
+# ApartRentMap: RentMap DFW pilot
 
-An open-source, API-driven apartment rent heatmap. Pick a city and a unit
-type, see a live heatmap of median rent by ZIP code — built entirely on free
-government data and Cloudflare's free tier, with no path for public traffic
-to ever generate a bill.
+Pan a map of Dallas and Tarrant counties and see what rent and home values
+really are, at the finest grain free public data allows. Paste any listing
+link and get **low, fair or high** for that spot. Tell us what you pay,
+anonymously, and the map gets sharper. Plan and data research:
+[`docs/RETHINK.md`](docs/RETHINK.md).
 
-**Live:** https://rentmap.albinautomation.com (fallback: apartrentmap.orph.workers.dev) — real Census ACS 2024 5-year
-median gross rent by bedroom count (table B25031) for 18 ZIPs across Austin,
-Houston and Dallas. ZIP-level only; no street-level or paid listing data.
+**Preview:** https://apartrentmap-preview.orph.workers.dev (separate Worker
+and D1; production at rentmap.albinautomation.com still runs the old ZIP
+map until this merges and deploys).
 
-**Status:** shipped. Data is loaded keylessly from the Census table-based
-Summary File (`scripts/load-acs-bulk.mjs`). The Worker's daily cron path
-(Census API + optional HUD FMR) needs free keys that are not set yet, so the
-cron currently logs an error and writes nothing — the loaded data stays put.
+## Data ($0/month)
+
+| Layer | Grain | Source |
+|---|---|---|
+| Median gross rent, median home value (± margin of error) | block group | Census ACS 2020–24 5-yr, bulk Summary File (no key) |
+| Fair market rent by bedrooms | ZIP | HUD FY2026 Small Area FMR (HUD's public ArcGIS table) |
+| Appraised values, $/sq ft, by bedrooms | ZIP | Dallas CAD 2026, Tarrant AD 2026 (homesteads) bulk exports |
+| Asking rents by bedrooms | ZIP (45 ZIPs) | RentCast free plan, market stats only, monthly, **hard cap 45 calls/month** |
+| What people pay / listing prices | hex (~0.7 km²) | This site, anonymous |
+
+Texas is a non-disclosure state: sale prices aren't public. No scraping
+anywhere. Listing links are parsed as text and never fetched.
 
 ## How it works
 
-```
-Cron Trigger (daily)                 Visitor request
-        │                                    │
-        ▼                                    ▼
-  refresh Worker  ──writes──▶  D1  ◀──reads── read API Worker ──serves──▶ frontend (heatmap)
-        │
-        ▼
-  Census ACS API / HUD FMR API (free, government)
-```
+- `scripts/build-dfw.mjs` turns the public files into D1 rows: block groups,
+  H3 res-8 hexes mapped to their nearest block group, and per-ZIP stats.
+  `scripts/appraisal/*.py` roll the appraisal exports up to ZIP, dropping
+  owner names. Data is yearly; run it from a dev machine.
+- `src/index.js` serves the API from D1 and the static map in `public/`
+  (Leaflet + h3-js, vendored). The free Census Geocoder places pasted
+  addresses.
+- `src/refresh.js` runs on the daily cron and is the only code that calls
+  RentCast, always through `src/lib/rentcastBudget.js`, which refuses call
+  46+ in a calendar month before any request is sent.
 
-- **`src/refresh.js`** is the *only* code that ever calls an external API. It
-  runs on a Cron Trigger (`wrangler.toml`), never from a request a visitor can
-  trigger.
-- **`src/index.js`** serves `/api/*` (reading only from D1 — never calling out
-  externally) and the static frontend (`public/`), all from one Worker.
-- **`public/`** is a small vanilla-JS frontend (Leaflet + Leaflet.heat,
-  vendored locally — no CDN dependency at runtime) that calls `/api/cities`
-  and `/api/rents` and renders the heatmap.
-
-This split is deliberate: **no pay-per-call API is ever reachable from a
-public request.** Total external-API exposure is bounded by the cron
-schedule, not by how much traffic the site gets — so opening this up publicly
-can't turn into a surprise bill.
-
-## Data sources
-
-- **[Census Bureau ACS 5-Year API](https://www.census.gov/data/developers/data-sets/acs-5year.html)**
-  — free, live REST API, free self-serve API key. Table `B25031` (median
-  gross rent *by bedroom count*) maps directly to our studio/one-bed/two-bed
-  filter. Primary source.
-- **[HUD Fair Market Rents API](https://www.huduser.gov/portal/dataset/fmr-api.html)**
-  — free, live REST API, free token. Optional second source used to fill in
-  ZIPs Census suppresses. The refresh job skips HUD entirely if
-  `HUD_API_TOKEN` isn't set — Census alone is enough to run.
-
-Both clients (`src/dataSources/census.js`, `src/dataSources/hud.js`) are
-written from the documented API contracts, **not yet verified against the
-live endpoints** — this sandbox's network policy blocks outbound requests to
-arbitrary hosts, so I could only unit-test the parsing logic against fixture
-responses (`test/dataSources.test.js`), not the live HTTP calls. Cloudflare
-Workers have normal outbound internet once deployed. Before relying on this
-in production: run the refresh job once (locally with real API keys, or via
-`wrangler dev --test-scheduled`) and confirm real data lands in D1 — double
-check the HUD response shape in particular against current docs, since that's
-the piece I'm least sure of.
-
-## Refreshing the data (no API key)
-
-ACS publishes once a year (December). Bump `BULK_YEAR` in
-`src/dataSources/censusBulk.js`, then:
-
-```bash
-node scripts/load-acs-bulk.mjs --remote   # or --local for wrangler dev
-```
-
-It downloads the ~38 MB public B25031 file, keeps only the ZIPs in
-`src/lib/cities.js`, and upserts them as `source='census-acs'`. The script
-needs a Cloudflare token with D1 edit rights.
-
-**Known gaps:** the Census API now refuses keyless calls (redirects to
-`missing_key.html`), so the cron path needs a free `CENSUS_API_KEY`. The HUD
-client (`src/dataSources/hud.js`) is still unverified: it calls
-`/fmr/data/{zip}`, but HUD's API keys FMR by county/metro entity, with
-ZIP-level Small Area FMRs nested inside a metro response. Check it against
-the docs before setting `HUD_API_TOKEN`.
-
-## Local development
+## Run it
 
 ```bash
 npm install
-npm run db:migrate:local   # create the local D1 schema
-npm run seed:fixture       # seed plausible demo data (labeled source='fixture')
-npm run dev                # starts the Worker at http://localhost:8787
+npm test
+npx wrangler d1 execute apartrentmap-db --local --file=db/schema.sql
+node scripts/build-dfw.mjs <dataDir> --local
+npx wrangler dev
 ```
 
-Open `http://localhost:8787` — you'll see a working heatmap over demo data
-without needing any API keys.
+Preview deploy: `npx wrangler deploy --env preview`.
 
-Run the unit tests (pure logic — data parsing, rate limiting, city config —
-no network or live Cloudflare account needed):
+Connect RentCast (free Developer plan, key in Keychain):
 
 ```bash
-npm test
+security find-generic-password -a albin -s albin/rentcast-api-key -w | npx wrangler secret put RENTCAST_API_KEY --env preview
 ```
-
-## Deploying for real
-
-1. `wrangler d1 create apartrentmap-db` and `wrangler kv namespace create RATE_LIMIT_KV`
-   — paste the resulting IDs into `wrangler.toml` (currently placeholders).
-2. `wrangler d1 execute apartrentmap-db --remote --file=db/schema.sql`
-3. Get a free Census API key ([signup](https://api.census.gov/data/key_signup.html))
-   and, optionally, a free HUD token
-   ([signup](https://www.huduser.gov/hudapi/public/register)):
-   ```bash
-   wrangler secret put CENSUS_API_KEY
-   wrangler secret put HUD_API_TOKEN   # optional
-   ```
-4. `wrangler deploy`
-5. Trigger the first refresh manually (don't wait for the daily cron) via the
-   Cloudflare dashboard's "Trigger Cron" button, or `wrangler dev --test-scheduled`
-   locally with real keys, so D1 has real data before anyone visits.
-
-**Before making this public:** confirm in the Cloudflare dashboard that
-Workers Paid is *not* enabled on this account/project. Everything here is
-sized for Workers Free (100k req/day — requests beyond that are rejected, not
-billed), D1 free tier, and free Cron Triggers. As long as Workers Paid stays
-off and no other paid API gets wired into a public-request path, this cannot
-generate a bill regardless of traffic.
-
-## Adding a new metro
-
-Add an entry to `src/lib/cities.js` with the city's ZIPs and approximate
-centroids — that's it. The refresh job, API, and frontend all read from that
-one config; no other code changes needed. (Current ZIP centroids are
-hand-picked approximations, good enough for a heatmap; swapping in Census
-Gazetteer ZCTA centroid files — also free — would make them exact.)
-
-## License
-
-[MIT](LICENSE). Leaflet and Leaflet.heat (vendored in `public/vendor/`) are
-BSD-licensed.

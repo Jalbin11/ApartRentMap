@@ -14,11 +14,14 @@
   "homepage": "https://github.com/Jalbin11/apartrentmap#readme",
   "scripts": {
     "dev": "wrangler dev",
-    "test": "node --test",
-    "seed:fixture": "node scripts/seed-fixture.mjs",
+    "test": "node --experimental-sqlite --no-warnings --test",
+    "build:dfw": "node scripts/build-dfw.mjs",
     "db:migrate:local": "wrangler d1 execute apartrentmap-db --local --file=db/schema.sql"
   },
   "devDependencies": {
     "wrangler": "^3.78.0"
+  },
+  "dependencies": {
+    "h3-js": "^4.5.0"
   }
 }

@@ -2,36 +2,99 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ApartRentMap</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>RentMap DFW: is this price fair?</title>
   <link rel="stylesheet" href="/vendor/leaflet.css" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <div id="app-title">ApartRentMap</div>
-  <p id="app-subtitle">Open-source rent heatmap, built on free public data.</p>
-
-  <div id="menu">
-    <select id="city-selector" aria-label="City"></select>
-    <div id="unit-buttons">
-      <button class="unit-button" data-unit="studio">Studio</button>
-      <button class="unit-button" data-unit="one-bed">One Bed</button>
-      <button class="unit-button" data-unit="two-bed">Two Bed</button>
+  <header id="top">
+    <div class="brand">RentMap <span>DFW pilot</span></div>
+    <div class="seg" role="tablist" aria-label="Rent or buy">
+      <button role="tab" data-mode="rent" aria-selected="true">Rent</button>
+      <button role="tab" data-mode="buy" aria-selected="false">Buy</button>
     </div>
-  </div>
+  </header>
 
-  <div id="status" role="status"></div>
-  <div id="map"></div>
-  <div id="legend"></div>
+  <div id="map" aria-label="Map"></div>
+  <div id="crosshair" hidden aria-hidden="true"></div>
 
-  <footer>
-    <a href="https://github.com/Jalbin11/ApartRentMap" target="_blank" rel="noopener">Source on GitHub</a>
-    · Data: <a href="https://www.census.gov/data/developers/data-sets/acs-5year.html" target="_blank" rel="noopener">Census ACS</a>
-    · Map: <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>
-  </footer>
+  <div id="legend" aria-live="polite"></div>
+
+  <section id="sheet" aria-live="polite">
+    <div class="grab" aria-hidden="true"></div>
+    <div id="sheet-body"></div>
+  </section>
+
+  <template id="tpl-home">
+    <div class="actions">
+      <button class="primary" data-go="check">Check a price</button>
+      <button class="secondary" data-go="report">What do you pay?</button>
+    </div>
+    <p class="hint">Tap any hex to see what it's based on.</p>
+  </template>
+
+  <template id="tpl-check">
+    <h2>Is this price fair?</h2>
+    <form id="check-form" novalidate>
+      <label>Listing link or address
+        <textarea name="input" rows="2" placeholder="Paste a Zillow, Realtor, Redfin… link, or type 123 Elm St, Dallas TX 75204" required></textarea>
+      </label>
+      <div class="row">
+        <label class="grow"><span data-price-label>Monthly rent</span>
+          <input name="price" inputmode="numeric" placeholder="$1,650" required />
+        </label>
+        <label class="buy-only" hidden>Sq ft (optional)
+          <input name="sqft" inputmode="numeric" placeholder="1,800" />
+        </label>
+      </div>
+      <fieldset class="chips" aria-label="Bedrooms">
+        <legend>Bedrooms</legend>
+        <label><input type="radio" name="beds" value="0" />Studio</label>
+        <label><input type="radio" name="beds" value="1" checked />1</label>
+        <label><input type="radio" name="beds" value="2" />2</label>
+        <label><input type="radio" name="beds" value="3" />3</label>
+        <label><input type="radio" name="beds" value="4" />4+</label>
+      </fieldset>
+      <label class="check rent-only"><input type="checkbox" name="share" checked /> Add this asking price to the map, anonymously</label>
+      <button class="primary" type="submit">Check</button>
+      <p class="fine">We read the address from the link's text and never open the listing page.</p>
+    </form>
+    <div id="check-result"></div>
+    <button class="link" data-go="home">Back</button>
+  </template>
+
+  <template id="tpl-report">
+    <h2>What do you pay?</h2>
+    <p class="hint">20 seconds. No name or email. Move the map so the circle sits roughly on your block, or <button type="button" class="link inline" id="locate">use my location</button>.</p>
+    <p class="fine">Your location stays on your phone; we only save which hex the circle is in.</p>
+    <form id="report-form" novalidate>
+      <div class="row">
+        <label class="grow">Monthly rent
+          <input name="rent" inputmode="numeric" placeholder="$1,450" required />
+        </label>
+        <label>Moved in
+          <input name="moveIn" type="month" required />
+        </label>
+      </div>
+      <fieldset class="chips" aria-label="Bedrooms">
+        <legend>Bedrooms</legend>
+        <label><input type="radio" name="beds" value="0" />Studio</label>
+        <label><input type="radio" name="beds" value="1" checked />1</label>
+        <label><input type="radio" name="beds" value="2" />2</label>
+        <label><input type="radio" name="beds" value="3" />3</label>
+        <label><input type="radio" name="beds" value="4" />4+</label>
+      </fieldset>
+      <button class="primary" type="submit">Add my rent</button>
+      <p class="fine">We save only rent, bedrooms, move-in month and a map cell about 0.7 km² wide.</p>
+    </form>
+    <div id="report-result"></div>
+    <button class="link" data-go="home">Back</button>
+  </template>
 
   <script src="/vendor/leaflet.js"></script>
-  <script src="/vendor/leaflet-heat.js"></script>
-  <script src="/heatmap.js"></script>
+  <script src="/vendor/h3-js.umd.js"></script>
+  <script src="/app.js"></script>
 </body>
 </html>

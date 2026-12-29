@@ -24,13 +24,35 @@ database_id = "36b12855-23d1-4ad2-8e55-06da261353b3"
 binding = "RATE_LIMIT_KV"
 id = "05638eed1f824158a51c855435d232d8"
 
-# Daily refresh — the only place any external API is ever called.
-# Adjust to match how often Census ACS / HUD FMR actually publish updates
-# (ACS is annual, HUD FMR is annual-ish) — daily is a safe, still-free upper
-# bound, not a requirement to run that often.
+# Daily cron: refreshes RentCast market stats for ZIPs not yet fetched this
+# month, at most 15 per run and 45 per month (hard cap in src/lib/rentcastBudget.js).
+# The only place RentCast is ever called.
 [triggers]
 crons = ["0 8 * * *"]
 
-# Set with `wrangler secret put CENSUS_API_KEY` / `wrangler secret put HUD_API_TOKEN`.
-# Both are free to obtain (see src/dataSources/*.js for registration links).
-# HUD_API_TOKEN is optional — the refresh job skips HUD entirely if unset.
+# Secrets (never in this file):
+#   RENTCAST_API_KEY  free Developer plan key; refresh is skipped until set.
+#   IP_SALT           random string for hashing IPs in spam limits.
+
+# Preview: a separate Worker + D1 so the DFW pilot can be tried without
+# touching production. Deploy with `npx wrangler deploy --env preview`.
+[env.preview]
+name = "apartrentmap-preview"
+workers_dev = true
+routes = []
+
+[env.preview.assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[env.preview.d1_databases]]
+binding = "DB"
+database_name = "apartrentmap-preview"
+database_id = "a27f5870-69bd-43f8-bf09-0a188a6f667e"
+
+[[env.preview.kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "05638eed1f824158a51c855435d232d8"
+
+[env.preview.triggers]
+crons = []

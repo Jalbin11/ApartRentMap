@@ -1,4 +1,7 @@
-# ApartRentMap: rethink (plan only, 2026-12-27)
+# ApartRentMap: rethink (plan 2026-12-27, decision 2026-12-28)
+
+> **Status:** Jacob chose the $0 plan. The "Decision" section below is what
+> the DFW pilot builds; it overrides the paid-RentCast details in earlier sections.
 
 ## What Jacob actually wants
 
@@ -96,45 +99,62 @@ Abuse control: a rate limit per IP (already built), outlier rejection against
 the cell's range, and pastes kept out of the median until the cell has more
 than 5 points.
 
-## Architecture (changes to today's Worker)
+## Decision (2026-12-28): $0 plan, DFW pilot
 
-Keep the current rule, **no pay-per-call API reachable from a public request**,
-because RentCast has no hard spending cap:
+Jacob chose **no paid RentCast**. The pilot runs on a $0 stack:
 
-- `refresh.js` cron: pulls RentCast rental and sale listings for each
-  "watched area" by lat/lon and radius (500 per request, paginated), writes to
-  D1, and precomputes hex aggregates.
-- A user pans to an area we don't cover: we serve the free baselines (ACS,
-  HUD, ZORI) right away and **queue** the area. The next cron run fetches it,
-  inside a hard monthly budget enforced in code (`usage.js` already counts calls).
-- The verdict's AVM call comes from a small daily allowance in the budget,
-  falling back to "comps only" when the allowance is spent.
-- Frontend: swap the ZIP heatmap for an H3 hex layer (`h3-js`, client-side),
-  a bed-count filter, a rent/buy toggle, and the paste box as the main action
-  on phone.
+1. **RentCast free Developer plan, market stats only.** One
+   `GET /v1/markets?zipCode=` call per ZIP returns average and median rent and
+   listing counts, by bedroom. That covers **45 DFW ZIPs, refreshed once a
+   month**, cached in D1. **No listing or AVM calls.** Every RentCast plan,
+   the free one included, bills $0.20 for each call over the quota, so a
+   **hard cap in code blocks call 46 and beyond** in a calendar month
+   (`src/lib/rentcastBudget.js`, with a test). Jacob creates the free account
+   and stores the key as Keychain `albin/rentcast-api-key`. Until then the
+   layer reads "not connected yet" and tests run on fixtures.
+2. **Free fine-grain layers:**
+   - Census ACS 2020 to 2024 median gross rent and median home value at
+     **block group**, with margin of error (bulk Summary File, no key).
+   - HUD FY2026 Small Area FMRs by **ZIP** (HUD's public ArcGIS table, no
+     token).
+   - **Appraisal values** for the buy side: Dallas CAD 2026 and Tarrant AD
+     bulk exports, rolled up to ZIP (median, middle 50%, $/sq ft; owner names
+     dropped). Tarrant's export has no property ZIP, so it uses homestead
+     (owner-occupied) accounts, whose mailing ZIP is the home's ZIP.
+   - **Texas is a non-disclosure state**: sale prices aren't public, so the UI
+     says appraisal value isn't sale price.
+3. **Our own data:**
+   - The paste-a-listing check (fair, high or low). It parses the address from
+     the URL text only and never fetches the listing page; the free Census
+     Geocoder places it.
+   - An anonymous 20-second "what do you pay?" form: rent, bedrooms, a spot on
+     the map snapped to a hex (about 0.7 km²), and move-in month. No names or
+     emails. It stores a salted hash of the IP for spam limits, never the IP.
+   - **Crowd entries outrank other layers** in a hex once it has at least 5.
+4. **Uncertainty:** hex opacity follows confidence (margin of error for ACS,
+   count for crowd). Each layer is labeled with its source and grain.
+5. **No scraping** of Zillow, Apartments.com or Craigslist. **Zillow ZORI is
+   allowed only while the product is free**; drop it, or get Zillow's written
+   OK, before charging. (Not loaded in the pilot.)
+6. **Phone-first:** checked at iPhone width.
 
-## MVP Jacob can try on his phone (1 to 2 days of build)
+### Architecture
 
-- One metro (Austin or DFW) fully covered with RentCast listings, rent and buy.
-- Hex map with confidence opacity, tap-for-detail, and a bedroom filter.
-- Paste box giving the verdict, plus the community layer.
-- ACS block-group and HUD SAFMR baselines nationwide, so panning anywhere shows
-  *something*, clearly hatched as coarse.
-- Zillow ZORI as a ZIP trend line in the tap detail, with attribution.
+- `scripts/build-dfw.mjs` (run from a dev machine, data is yearly) turns the
+  raw public files into D1 rows:
+  - `bg`: block groups with rent and value, plus margins of error.
+  - `hex`: H3 res-8 cells, each assigned to its nearest block group.
+  - `zip_stats`: SAFMR, appraisal and RentCast per ZIP.
+- Crowd entries go in `reports`; `rentcast_usage` holds the monthly cap.
+- The Worker reads only from D1, except for two calls:
+  - The free Census Geocoder, called on a paste check.
+  - RentCast, called **only from the cron**, inside the cap.
+- The frontend is Leaflet plus h3-js (vendored), with hexes drawn client-side.
 
-## Monthly cost
+### Monthly cost
 
-| Item | Cost |
-|---|---|
-| Cloudflare Workers, D1, KV | $0 (free tier; $5/mo Workers Paid if D1 writes outgrow it) |
-| Census, HUD, Zillow CSVs, Census Geocoder | $0 |
-| **RentCast Foundation** (1,000 req/mo) | **$74** |
-
-What 1,000 requests buys: a metro like Austin has roughly 10 to 20k active
-rentals, which is 20 to 40 paginated requests per full pull. A **weekly** pull
-of one metro, rent and sale, is about 300 to 350 requests a month. That leaves
-roughly 600 for queued new areas and per-address AVM checks. **MVP total: about
-$74/mo.** Daily refresh, or five metros, moves to Growth at **$199/mo**.
+**$0.** Cloudflare free tier, free government data, and RentCast's free plan
+held under its quota by the cap.
 
 ## Who's already doing this
 
@@ -178,9 +198,9 @@ data alone isn't the moat. What would be different:
 - No hard spending cap at RentCast: the in-code budget is the only guard, so
   test it before turning on billing.
 
-## The one decision for Jacob
+## Original paid option (not chosen)
 
-**Pay RentCast $74/mo (Foundation) for listing-level data?** Without it, the
-map is limited to government and Zillow ZIP and tract data, which is the
-coarse version he already called useless. He creates the account and puts the
-key in Keychain (account `albin`). We never create it.
+The original plan was RentCast Foundation ($74/mo, 1,000 requests) for
+listing-level data: weekly pulls of one metro, hex cells built from real
+listings, and an AVM check per paste. It's still the upgrade path if the free
+pilot proves out.
