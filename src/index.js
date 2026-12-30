@@ -17,6 +17,8 @@ import { validMoveIn } from './lib/validate.js';
 
 const HEX_RES = 8;
 const DFW_BOUNDS = { s: 32.4, w: -97.6, n: 33.1, e: -96.45 };
+const inDfw = (lat, lon) => lat > DFW_BOUNDS.s && lat < DFW_BOUNDS.n && lon > DFW_BOUNDS.w && lon < DFW_BOUNDS.e;
+const ZIP_ONLY = /^7[5-9]\d{3}$/;
 const REPORTS_PER_IP_PER_DAY = 5;
 
 export default {
@@ -136,7 +138,11 @@ async function handleCheck(body, ip, env) {
   const beds = Math.trunc(Number(body.beds));
   const sqft = Number(body.sqft) || null;
   const input = String(body.input ?? '').trim().slice(0, 500);
-  if (!input) return json({ error: 'need_input', message: 'Paste a listing link or type an address.' }, 400);
+  // A point picked from search suggestions or a tapped hex (street, neighborhood, building).
+  const pt = body.point && Number.isFinite(+body.point.lat) && Number.isFinite(+body.point.lon) && inDfw(+body.point.lat, +body.point.lon)
+    ? { lat: +body.point.lat, lon: +body.point.lon, matched: String(body.point.label ?? '').slice(0, 160) || null, zip: ZIP_ONLY.test(String(body.point.zip ?? '')) ? String(body.point.zip) : null }
+    : null;
+  if (!input && !pt) return json({ error: 'need_input', message: 'Paste a listing link or type an address.' }, 400);
   const [lo, hi] = mode === 'rent' ? [200, 20000] : [20000, 20000000];
   if (!(price >= lo && price <= hi)) return json({ error: 'bad_price', message: `Enter a ${mode === 'rent' ? 'monthly rent' : 'price'} between $${lo.toLocaleString()} and $${hi.toLocaleString()}.` }, 400);
   if (!(beds >= 0 && beds <= 4)) return json({ error: 'bad_beds' }, 400);
@@ -152,11 +158,13 @@ async function handleCheck(body, ip, env) {
       return json({ error: 'need_address', message: `This ${parsed.host} link has no address in it. Type the address instead.` }, 400);
     }
   } else {
-    zip = zipFromAddress(input);
+    zip = zipFromAddress(input) ?? pt?.zip ?? null;
   }
 
   let geo = null;
-  if (address) geo = await geocode(address).catch(() => null);
+  // A typed house number is more exact than a picked street, so try it first.
+  if (address && (!pt || /^\s*\d+\s+\S/.test(address))) geo = await geocode(address).catch(() => null);
+  if (!geo && pt) geo = pt;
   let h3 = null;
   let place = null;
   if (geo) {
@@ -191,7 +199,7 @@ async function handleCheck(body, ip, env) {
   await incrementCounter(env.DB, `check_${mode}`);
   return json({
     mode, price, beds, ...result,
-    place: { grain: place ? 'address' : 'zip', matched: geo?.matched ?? null, zip, h3: place ? h3 : null, lat: geo?.lat ?? null, lon: geo?.lon ?? null, host },
+    place: { grain: place ? (geo === pt && body.point?.kind !== 'house' ? 'area' : 'address') : 'zip', matched: geo?.matched ?? null, zip, h3: place ? h3 : null, lat: geo?.lat ?? null, lon: geo?.lon ?? null, host },
     shared: shared === true,
   });
 }

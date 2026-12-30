@@ -59,12 +59,42 @@ body {
 
 #sheet {
   position: fixed; z-index: 1000; left: 0; right: 0; bottom: 0;
-  max-height: 72vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  height: 260px; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   background: #fff; border-radius: 18px 18px 0 0;
   box-shadow: 0 -4px 20px rgba(0,0,0,.14);
   padding: 6px 16px calc(14px + env(safe-area-inset-bottom));
 }
-.grab { width: 40px; height: 5px; border-radius: 3px; background: #d4d4dc; margin: 2px auto 10px; }
+#sheet.anim { transition: height .24s cubic-bezier(.2,.8,.2,1); }
+#sheet.peek { overflow: hidden; }
+.grab-zone {
+  position: sticky; top: -6px; z-index: 2; margin: -6px -16px 4px; padding: 10px 0 10px;
+  background: #fff; touch-action: none; cursor: grab;
+}
+.grab { width: 44px; height: 5px; border-radius: 3px; background: #c8c8d2; margin: 0 auto; }
+#sheet hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 6px; }
+#sheet h3.spot { font-size: 16px; margin-top: 4px; }
+
+/* Hex size: one canvas pane per size, cross-faded. */
+.hexpane { transition: opacity .22s ease; }
+.hexpane.off { opacity: 0; pointer-events: none; }
+#legend .size { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+#legend .size .auto { display: flex; align-items: center; gap: 4px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+#legend .size .auto input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+#legend .size input[type=range] { flex: 1; min-width: 60px; accent-color: var(--accent); height: 22px; margin: 0; }
+#size-label { white-space: nowrap; color: var(--ink); font-weight: 600; min-width: 116px; text-align: right; }
+
+/* Search suggestions under the address box. */
+label.search { position: relative; }
+.suggest {
+  list-style: none; margin: 4px 0 0; padding: 4px 0; border: 1px solid #cfcfd8; border-radius: 10px;
+  background: #fff; box-shadow: 0 6px 18px rgba(0,0,0,.12);
+}
+.suggest li { padding: 9px 12px; display: flex; flex-direction: column; gap: 1px; cursor: pointer; }
+.suggest li + li { border-top: 1px solid var(--line); }
+.suggest li:active, .suggest li:hover { background: #f4f3fb; }
+.suggest b { color: var(--ink); font-size: 15px; font-weight: 600; }
+.suggest span { color: var(--muted); font-size: 12px; font-weight: 500; }
+form input[type=search]::-webkit-search-cancel-button { -webkit-appearance: none; }
 #sheet h2 { font-size: 19px; margin: 2px 0 10px; }
 #sheet h3 { font-size: 15px; margin: 14px 0 4px; }
 .actions { display: flex; gap: 10px; }

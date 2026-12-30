@@ -20,10 +20,17 @@
   <div id="map" aria-label="Map"></div>
   <div id="crosshair" hidden aria-hidden="true"></div>
 
-  <div id="legend" aria-live="polite"></div>
+  <div id="legend">
+    <div id="legend-key" aria-live="polite"></div>
+    <div class="size">
+      <label class="auto"><input type="checkbox" id="size-auto" checked /> Auto size</label>
+      <input type="range" id="size" min="0" max="3" step="1" value="0" aria-label="Hex size" />
+      <span id="size-label"></span>
+    </div>
+  </div>
 
   <section id="sheet" aria-live="polite">
-    <div class="grab" aria-hidden="true"></div>
+    <div class="grab-zone" role="button" aria-label="Drag to resize, tap to fold"><div class="grab"></div></div>
     <div id="sheet-body"></div>
   </section>
 
@@ -38,8 +45,9 @@
   <template id="tpl-check">
     <h2>Is this price fair?</h2>
     <form id="check-form" novalidate>
-      <label>Listing link or address
-        <textarea name="input" rows="2" placeholder="Paste a Zillow, Realtor, Redfin… link, or type 123 Elm St, Dallas TX 75204" required></textarea>
+      <label class="search">Address, street, neighborhood or listing link
+        <input name="input" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Start typing: 3000 N Hall, Lower Greenville…" required />
+        <ul class="suggest" role="listbox" hidden></ul>
       </label>
       <div class="row">
         <label class="grow"><span data-price-label>Monthly rent</span>
@@ -59,7 +67,7 @@
       </fieldset>
       <label class="check rent-only"><input type="checkbox" name="share" checked /> Add this asking price to the map, anonymously</label>
       <button class="primary" type="submit">Check</button>
-      <p class="fine">We read the address from the link's text and never open the listing page.</p>
+      <p class="fine">We read the address from a link's text and never open the listing page. Search by <a href="https://photon.komoot.io" target="_blank" rel="noopener">Photon</a> on OpenStreetMap.</p>
     </form>
     <div id="check-result"></div>
     <button class="link" data-go="home">Back</button>

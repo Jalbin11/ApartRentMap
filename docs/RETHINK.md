@@ -127,7 +127,9 @@ needs no card-backed overage risk.
   public files into D1 rows: `bg`, `hex` and `zip_stats`.
   `scripts/appraisal/*.py` roll the appraisal exports up to ZIP.
 - The Worker reads only from D1. Its one outbound call is the free Census
-  Geocoder on a price check.
+  Geocoder on a price check. Address suggestions come from the public
+  Photon instance (OSM, no key, fair use), called from the browser; if it
+  throttles us, self-host Photon (Apache-2.0) or drop to typed addresses.
 - The frontend is Leaflet plus h3-js (vendored) on OpenStreetMap tiles.
   Phone-first, checked at iPhone width.
 - The preview is a separate Worker and D1 (`wrangler deploy --env preview`);

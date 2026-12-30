@@ -30,8 +30,12 @@ anywhere. Listing links are parsed as text and never fetched.
   `scripts/appraisal/*.py` roll the appraisal exports up to ZIP, dropping
   owner names. Data is yearly; run it from a dev machine.
 - `src/index.js` serves the API from D1 and the static map in `public/`
-  (Leaflet + h3-js, vendored). The free Census Geocoder places pasted
-  addresses.
+  (Leaflet + h3-js, vendored). The free Census Geocoder places typed
+  addresses. Search-as-you-type suggestions (streets, neighborhoods,
+  buildings) come from the public Photon instance on OpenStreetMap
+  (photon.komoot.io: free, no key, fair use, may throttle), called from
+  the browser. Hexes roll up from res 8 to 7, 6 and 5 in the browser:
+  auto by zoom, or a manual size slider.
 - `src/dataSources/providers.js` is an empty plug-in point for a listings
   provider. If one is ever added, the daily cron (`src/refresh.js`) fills
   `provider_stats`, and `src/lib/providerBudget.js` enforces a hard monthly
